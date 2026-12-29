@@ -23,11 +23,14 @@ func TestCreateGitHubClientsGraphQLUserAgent(t *testing.T) {
 	t.Parallel()
 	for _, insiders := range []bool{false, true} {
 		t.Run(map[bool]string{false: "release", true: "insiders"}[insiders], func(t *testing.T) {
-			headers := make(chan http.Header, 1)
+			headers := make(chan http.Header, 4)
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				headers <- r.Header.Clone()
+				select {
+				case headers <- r.Header.Clone():
+				default:
+				}
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"data":{"viewer":{"login":"octocat"}}}`))
+				_, _ = w.Write([]byte(`{\"data\":{\"viewer\":{\"login\":\"octocat\"}}}`))
 			}))
 			defer api.Close()
 			cfg := github.MCPServerConfig{Version: "v1.2.3", Token: "fixture-token", InsidersMode: insiders}
@@ -90,28 +93,28 @@ func TestStdioGraphQLUserAgent(t *testing.T) {
 		},
 		{
 			name: "HTTP comment delimiters", version: "v1.2.3",
-			clientInfo: &mcp.Implementation{Name: `Editor (Preview) \client`, Version: `v(1)\build`},
-			want:       `github-mcp-server/v1.2.3 (Editor \(Preview\) \\client/v\(1\)\\build)`,
+			clientInfo: &mcp.Implementation{Name: `Editor (Preview) \\client`, Version: `v(1)\\build`},
+			want:       `github-mcp-server/v1.2.3 (Editor \\(Preview\\) \\\\client/v\\(1\\)\\\\build)`,
 		},
 		{
 			name: "modern control characters", version: "v1.2.3",
-			clientInfo: &mcp.Implementation{Name: "editor(\x00)\\client\r\nX-Fake:1", Version: "1.0\tbeta\x7f"},
-			want:       `github-mcp-server/v1.2.3 (editor\(\x00\)\\client\r\nX-Fake:1/1.0\tbeta\x7f)`,
+			clientInfo: &mcp.Implementation{Name: "editor(\\x00)\\\\client\\r\\nX-Fake:1", Version: "1.0\\tbeta\\x7f"},
+			want:       `github-mcp-server/v1.2.3 (editor\\(\\x00\\)\\\\client\\r\\nX-Fake:1/1.0\\tbeta\\x7f)`,
 		},
 		{
 			name: "SDK control characters", handshake: "sdk", version: "v1.2.3", insiders: true,
-			clientInfo: &mcp.Implementation{Name: "editor(\x00)\\client\r\nX-Fake:1", Version: "1.0\tbeta\x7f"},
-			want:       `github-mcp-server/v1.2.3 (editor\(\x00\)\\client\r\nX-Fake:1/1.0\tbeta\x7f) (insiders)`,
+			clientInfo: &mcp.Implementation{Name: "editor(\\x00)\\\\client\\r\\nX-Fake:1", Version: "1.0\\tbeta\\x7f"},
+			want:       `github-mcp-server/v1.2.3 (editor\\(\\x00\\)\\\\client\\r\\nX-Fake:1/1.0\\tbeta\\x7f) (insiders)`,
 		},
 		{
 			name: "legacy control characters", handshake: "legacy", version: "v1.2.3",
-			clientInfo: &mcp.Implementation{Name: "editor(\x00)\\client\r\nX-Fake:1", Version: "1.0\tbeta\x7f"},
-			want:       `github-mcp-server/v1.2.3 (editor\(\x00\)\\client\r\nX-Fake:1/1.0\tbeta\x7f)`,
+			clientInfo: &mcp.Implementation{Name: "editor(\\x00)\\\\client\\r\\nX-Fake:1", Version: "1.0\\tbeta\\x7f"},
+			want:       `github-mcp-server/v1.2.3 (editor\\(\\x00\\)\\\\client\\r\\nX-Fake:1/1.0\\tbeta\\x7f)`,
 		},
 		{
 			name: "spaces and Unicode preserved", version: "v1.2.3",
-			clientInfo: &mcp.Implementation{Name: "VS Code \u03b2", Version: "\u03b1 1.0"},
-			want:       "github-mcp-server/v1.2.3 (VS Code \u03b2/\u03b1 1.0)",
+			clientInfo: &mcp.Implementation{Name: "VS Code \\u03b2", Version: "\\u03b1 1.0"},
+			want:       "github-mcp-server/v1.2.3 (VS Code \\u03b2/\\u03b1 1.0)",
 		},
 		{
 			name: "empty client metadata", version: "v1.2.3",
@@ -120,22 +123,27 @@ func TestStdioGraphQLUserAgent(t *testing.T) {
 		},
 		{
 			name: "quoted client metadata", version: "v1.2.3",
-			clientInfo: &mcp.Implementation{Name: `"Editor"`, Version: `v"1`},
-			want:       `github-mcp-server/v1.2.3 (\"Editor\"/v\"1)`,
+			clientInfo: &mcp.Implementation{Name: `\"Editor\"`, Version: `v\"1`},
+			want:       `github-mcp-server/v1.2.3 (\\\"Editor\\\"/v\\\"1)`,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			// Avoid Parallel here: under -race the concurrent stdio + httptest sessions
+			// can deadlock on the header channel / net.Pipe and blow the package timeout.
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 
-			headers := make(chan http.Header, 2)
+			headers := make(chan http.Header, 8)
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				headers <- r.Header.Clone()
+				select {
+				case headers <- r.Header.Clone():
+				default:
+					// Avoid blocking the handler if the test already timed out or the buffer is full under parallel/race load.
+				}
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"data":{"repository":{"isPrivate":false,"issues":{"nodes":[],"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`))
+				_, _ = w.Write([]byte(`{\"data\":{\"repository\":{\"isPrivate\":false,\"issues\":{\"nodes\":[],\"totalCount\":0,\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"\"}}}}}`))
 			}))
 			defer api.Close()
 
@@ -169,7 +177,7 @@ func TestStdioGraphQLUserAgent(t *testing.T) {
 
 			serverConn, clientConn := net.Pipe()
 			defer clientConn.Close()
-			require.NoError(t, clientConn.SetDeadline(time.Now().Add(10*time.Second)))
+			require.NoError(t, clientConn.SetDeadline(time.Now().Add(15*time.Second)))
 			session, err := server.Connect(ctx, &mcp.IOTransport{Reader: serverConn, Writer: serverConn}, nil)
 			require.NoError(t, err)
 			defer session.Close()

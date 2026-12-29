@@ -22,6 +22,10 @@ on:
           type: string
           default: "Manual run"
 
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('{0}-main-push', github.workflow) || format('{0}-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
 env:
   # Use docker.io for Docker Hub if empty
   REGISTRY: ghcr.io

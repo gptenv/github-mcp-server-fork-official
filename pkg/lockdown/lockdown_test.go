@@ -116,13 +116,18 @@ func TestRepoAccessCacheEvictsAfterTTL(t *testing.T) {
 	ctx := t.Context()
 
 	cache, transport := newMockRepoAccessCache(t, 5*time.Millisecond)
+	t.Cleanup(cache.cache.Flush)
 	info, err := cache.getRepoAccessInfo(ctx, testUser, testOwner, testRepo)
 	require.NoError(t, err)
 	require.False(t, info.IsPrivate)
 	require.True(t, info.HasPushAccess)
 	require.EqualValues(t, 1, transport.CallCount())
 
-	time.Sleep(20 * time.Millisecond)
+	// The cache evicts entries asynchronously; Windows timers can be coarser
+	// than the TTL. Wait for eviction without calling Value (which renews it).
+	require.Eventually(t, func() bool {
+		return !cache.cache.Exists(cache.cacheKey(testOwner, testRepo))
+	}, time.Second, 5*time.Millisecond)
 
 	info, err = cache.getRepoAccessInfo(ctx, testUser, testOwner, testRepo)
 	require.NoError(t, err)

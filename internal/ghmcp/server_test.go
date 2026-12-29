@@ -23,9 +23,12 @@ func TestCreateGitHubClientsGraphQLUserAgent(t *testing.T) {
 	t.Parallel()
 	for _, insiders := range []bool{false, true} {
 		t.Run(map[bool]string{false: "release", true: "insiders"}[insiders], func(t *testing.T) {
-			headers := make(chan http.Header, 1)
+			headers := make(chan http.Header, 4)
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				headers <- r.Header.Clone()
+				select {
+				case headers <- r.Header.Clone():
+				default:
+				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"data":{"viewer":{"login":"octocat"}}}`))
 			}))
@@ -127,13 +130,18 @@ func TestStdioGraphQLUserAgent(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			// Avoid Parallel here: under -race the concurrent stdio + httptest sessions
+			// can deadlock on the header channel / net.Pipe and blow the package timeout.
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 
-			headers := make(chan http.Header, 2)
+			headers := make(chan http.Header, 8)
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				headers <- r.Header.Clone()
+				select {
+				case headers <- r.Header.Clone():
+				default:
+					// Avoid blocking the handler if the test already timed out or the buffer is full under parallel/race load.
+				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"data":{"repository":{"isPrivate":false,"issues":{"nodes":[],"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`))
 			}))
@@ -169,7 +177,7 @@ func TestStdioGraphQLUserAgent(t *testing.T) {
 
 			serverConn, clientConn := net.Pipe()
 			defer clientConn.Close()
-			require.NoError(t, clientConn.SetDeadline(time.Now().Add(10*time.Second)))
+			require.NoError(t, clientConn.SetDeadline(time.Now().Add(15*time.Second)))
 			session, err := server.Connect(ctx, &mcp.IOTransport{Reader: serverConn, Writer: serverConn}, nil)
 			require.NoError(t, err)
 			defer session.Close()

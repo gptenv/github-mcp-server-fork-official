@@ -30,7 +30,7 @@ func TestCreateGitHubClientsGraphQLUserAgent(t *testing.T) {
 				default:
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{\"data\":{\"viewer\":{\"login\":\"octocat\"}}}`))
+				_, _ = w.Write([]byte(`{"data":{"viewer":{"login":"octocat"}}}`))
 			}))
 			defer api.Close()
 			cfg := github.MCPServerConfig{Version: "v1.2.3", Token: "fixture-token", InsidersMode: insiders}
@@ -93,28 +93,28 @@ func TestStdioGraphQLUserAgent(t *testing.T) {
 		},
 		{
 			name: "HTTP comment delimiters", version: "v1.2.3",
-			clientInfo: &mcp.Implementation{Name: `Editor (Preview) \\client`, Version: `v(1)\\build`},
-			want:       `github-mcp-server/v1.2.3 (Editor \\(Preview\\) \\\\client/v\\(1\\)\\\\build)`,
+			clientInfo: &mcp.Implementation{Name: `Editor (Preview) \client`, Version: `v(1)\build`},
+			want:       `github-mcp-server/v1.2.3 (Editor \(Preview\) \\client/v\(1\)\\build)`,
 		},
 		{
 			name: "modern control characters", version: "v1.2.3",
-			clientInfo: &mcp.Implementation{Name: "editor(\\x00)\\\\client\\r\\nX-Fake:1", Version: "1.0\\tbeta\\x7f"},
-			want:       `github-mcp-server/v1.2.3 (editor\\(\\x00\\)\\\\client\\r\\nX-Fake:1/1.0\\tbeta\\x7f)`,
+			clientInfo: &mcp.Implementation{Name: "editor(\x00)\\client\r\nX-Fake:1", Version: "1.0\tbeta\x7f"},
+			want:       `github-mcp-server/v1.2.3 (editor\(\x00\)\\client\r\nX-Fake:1/1.0\tbeta\x7f)`,
 		},
 		{
 			name: "SDK control characters", handshake: "sdk", version: "v1.2.3", insiders: true,
-			clientInfo: &mcp.Implementation{Name: "editor(\\x00)\\\\client\\r\\nX-Fake:1", Version: "1.0\\tbeta\\x7f"},
-			want:       `github-mcp-server/v1.2.3 (editor\\(\\x00\\)\\\\client\\r\\nX-Fake:1/1.0\\tbeta\\x7f) (insiders)`,
+			clientInfo: &mcp.Implementation{Name: "editor(\x00)\\client\r\nX-Fake:1", Version: "1.0\tbeta\x7f"},
+			want:       `github-mcp-server/v1.2.3 (editor\(\x00\)\\client\r\nX-Fake:1/1.0\tbeta\x7f) (insiders)`,
 		},
 		{
 			name: "legacy control characters", handshake: "legacy", version: "v1.2.3",
-			clientInfo: &mcp.Implementation{Name: "editor(\\x00)\\\\client\\r\\nX-Fake:1", Version: "1.0\\tbeta\\x7f"},
-			want:       `github-mcp-server/v1.2.3 (editor\\(\\x00\\)\\\\client\\r\\nX-Fake:1/1.0\\tbeta\\x7f)`,
+			clientInfo: &mcp.Implementation{Name: "editor(\x00)\\client\r\nX-Fake:1", Version: "1.0\tbeta\x7f"},
+			want:       `github-mcp-server/v1.2.3 (editor\(\x00\)\\client\r\nX-Fake:1/1.0\tbeta\x7f)`,
 		},
 		{
 			name: "spaces and Unicode preserved", version: "v1.2.3",
-			clientInfo: &mcp.Implementation{Name: "VS Code \\u03b2", Version: "\\u03b1 1.0"},
-			want:       "github-mcp-server/v1.2.3 (VS Code \\u03b2/\\u03b1 1.0)",
+			clientInfo: &mcp.Implementation{Name: "VS Code \u03b2", Version: "\u03b1 1.0"},
+			want:       "github-mcp-server/v1.2.3 (VS Code \u03b2/\u03b1 1.0)",
 		},
 		{
 			name: "empty client metadata", version: "v1.2.3",
@@ -123,8 +123,8 @@ func TestStdioGraphQLUserAgent(t *testing.T) {
 		},
 		{
 			name: "quoted client metadata", version: "v1.2.3",
-			clientInfo: &mcp.Implementation{Name: `\"Editor\"`, Version: `v\"1`},
-			want:       `github-mcp-server/v1.2.3 (\\\"Editor\\\"/v\\\"1)`,
+			clientInfo: &mcp.Implementation{Name: `"Editor"`, Version: `v"1`},
+			want:       `github-mcp-server/v1.2.3 (\"Editor\"/v\"1)`,
 		},
 	}
 
@@ -143,7 +143,7 @@ func TestStdioGraphQLUserAgent(t *testing.T) {
 					// Avoid blocking the handler if the test already timed out or the buffer is full under parallel/race load.
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{\"data\":{\"repository\":{\"isPrivate\":false,\"issues\":{\"nodes\":[],\"totalCount\":0,\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"\"}}}}}`))
+				_, _ = w.Write([]byte(`{"data":{"repository":{"isPrivate":false,"issues":{"nodes":[],"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`))
 			}))
 			defer api.Close()
 
